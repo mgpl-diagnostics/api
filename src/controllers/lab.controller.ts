@@ -27,7 +27,8 @@ async function reportFor(ctx: Ctx, id: string, permission: string) {
 export const labController = withErrorCodes({
   Query: {
     patient: async (_: unknown, a: { id: string }, ctx: Ctx) => ctx.services.patients.get(authorize(ctx, "patient:read"), a.id),
-    patients: (_: unknown, a: { search: string; limit?: number }, ctx: Ctx) => ctx.services.patients.search(authorize(ctx, "patient:read"), a.search, cap(a.limit, 20)),
+    patients: (_: unknown, a: { search?: string | null; limit?: number; offset?: number | null }, ctx: Ctx) =>
+      ctx.services.patients.list(authorize(ctx, "patient:read"), { search: a.search, limit: cap(a.limit, 20), offset: Math.max(0, a.offset ?? 0) }),
     doctors: (_: unknown, a: { activeOnly?: boolean }, ctx: Ctx) => ctx.services.patients.doctors(authorize(ctx, "doctor:read"), a.activeOnly ?? true),
 
     booking: async (_: unknown, a: { id: string }, ctx: Ctx) => {
