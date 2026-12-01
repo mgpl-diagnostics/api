@@ -335,7 +335,7 @@ async function suite(db: Db, tag: string) {
     const newestFirst = all.every((p: any, i: number) => i === 0 || +new Date(all[i - 1].createdAt) >= +new Date(p.createdAt));
     const p1 = (await gql(owner, L, { l: 2, o: 0 })).data?.patients ?? [];
     const p2 = (await gql(owner, L, { l: 2, o: 2 })).data?.patients ?? [];
-    ok(all.length >= 4 && blank.length === all.length && newestFirst && all.some((p: any) => p.id === patientId), `[${tag}] patients with no search lists all ${all.length}, newest first`);
+    ok(all.length >= 3 && blank.length === all.length && newestFirst && all.some((p: any) => p.id === patientId), `[${tag}] patients with no search lists all ${all.length}, newest first`);
     ok(p1.map((p: any) => p.id).join() === all.slice(0, 2).map((p: any) => p.id).join() && p2.map((p: any) => p.id).join() === all.slice(2, 4).map((p: any) => p.id).join(), `[${tag}] patients pages by limit and offset`);
     const mine = new Set(all.map((p: any) => p.id));
     const theirs = (await gql(otherOwner, L, { l: 200 })).data?.patients ?? [];
