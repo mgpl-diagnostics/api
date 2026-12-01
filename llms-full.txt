@@ -761,7 +761,7 @@ and runnable examples are in [examples/](examples/).
 | query | `bookings(branchId: ID, status: BookingStatus, patientId: ID, limit: Int, offset: Int): [Booking!]!` | `booking:read` |  |
 | query | `doctors(activeOnly: Boolean): [Doctor!]!` | `doctor:read` |  |
 | query | `patient(id: ID!): Patient` | `patient:read` |  |
-| query | `patients(search: String!, limit: Int): [Patient!]!` | `patient:read` | Name, phone or UHID. |
+| query | `patients(search: String, limit: Int, offset: Int): [Patient!]!` | `patient:read` | Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset). |
 | query | `report(id: ID!): Report` | `report:read` |  |
 | query | `sample(id: ID!): Sample` | `sample:read` |  |
 | query | `sampleByBarcode(barcode: String!): Sample` | `sample:read` |  |
@@ -3197,7 +3197,7 @@ Key facts for agents:
 ```json
 {
   "name": "@mgpl-diagnostics/api",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "MGPL Diagnostics backend: one GraphQL endpoint (GraphQL Yoga on Fastify) over the kits (auth, db, catalog, report, invoice, finance, tally) used as internal libraries, plus a BullMQ worker on Redis.",
   "type": "module",
@@ -5118,8 +5118,8 @@ type Query {
   """Public (no sign-in): the page behind a patient link, or null."""
   patientPage(token: String!): PatientPage
 
-  """Name, phone or UHID."""
-  patients(limit: Int = 20, search: String!): [Patient!]!
+  """Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset)."""
+  patients(limit: Int = 20, offset: Int = 0, search: String): [Patient!]!
 
   """Every permission name the API checks."""
   permissions: [String!]!
@@ -7272,7 +7272,8 @@ async function reportFor(ctx: Ctx, id: string, permission: string) {
 export const labController = withErrorCodes({
   Query: {
     patient: async (_: unknown, a: { id: string }, ctx: Ctx) => ctx.services.patients.get(authorize(ctx, "patient:read"), a.id),
-    patients: (_: unknown, a: { search: string; limit?: number }, ctx: Ctx) => ctx.services.patients.search(authorize(ctx, "patient:read"), a.search, cap(a.limit, 20)),
+    patients: (_: unknown, a: { search?: string | null; limit?: number; offset?: number | null }, ctx: Ctx) =>
+      ctx.services.patients.list(authorize(ctx, "patient:read"), { search: a.search, limit: cap(a.limit, 20), offset: Math.max(0, a.offset ?? 0) }),
     doctors: (_: unknown, a: { activeOnly?: boolean }, ctx: Ctx) => ctx.services.patients.doctors(authorize(ctx, "doctor:read"), a.activeOnly ?? true),
 
     booking: async (_: unknown, a: { id: string }, ctx: Ctx) => {
@@ -9928,8 +9929,8 @@ export const labTypeDefs = /* GraphQL */ `
 
   extend type Query {
     patient(id: ID!): Patient
-    "Name, phone or UHID."
-    patients(search: String!, limit: Int = 20): [Patient!]!
+    "Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset)."
+    patients(search: String, limit: Int = 20, offset: Int = 0): [Patient!]!
     doctors(activeOnly: Boolean = true): [Doctor!]!
     booking(id: ID!): Booking
     bookings(branchId: ID, status: BookingStatus, patientId: ID, limit: Int = 50, offset: Int = 0): [Booking!]!
@@ -12746,6 +12747,14 @@ export class PatientService {
     return this.repos.patients.search(actor.orgId, text, limit);
   }
 
+  /** A search when there is text, otherwise every patient, newest registration first; both paged by offset. */
+  async list(actor: Actor, q: { search?: string | null; limit: number; offset: number }): Promise<Patient[]> {
+    const text = q.search?.trim() ?? "";
+    // Search results are ranked in memory by the repository, so their offset is bounded.
+    if (text) return (await this.repos.patients.search(actor.orgId, text, q.limit + Math.min(q.offset, 1000))).slice(q.offset);
+    return this.repos.patients.find({ orgId: actor.orgId }, { sort: { field: "createdAt", dir: "desc" }, limit: q.limit, offset: q.offset });
+  }
+
   async register(actor: Actor, input: RegisterPatientInput) {
     mustOwn(await this.repos.branches.get(input.branchId), actor.orgId, "Branch", input.branchId);
     return registerPatient(this.repos, { ...(clean({ ...input, name: properName(input.name) }) as RegisterPatientInput), orgId: actor.orgId } as never, actor.userId);
@@ -14084,6 +14093,22 @@ async function suite(db: Db, tag: string) {
   ok(deskList.data?.invoices.length > 0 && deskList.data.invoices.every((i: any) => i.branch.code === "A01"), `[${tag}] lists only show the viewer's branches`);
   ok(code(await gql(desk, "mutation($i: IssueInvoiceInput!) { issueInvoice(input: $i) { id } }", { i: { branchId: a.branch.id, patientId, items: [{ code: "CBC" }], billDiscountPaise: 100 } })) === "FORBIDDEN", `[${tag}] discounts need invoice:discount`);
   ok((await gql(desk, "query($id: ID!) { invoice(id: $id) { vouchers { id } } }", { id: invoiceId })).data?.invoice.vouchers.length === 0, `[${tag}] nested vouchers hidden without accounts:read`);
+
+  {
+    // patients without a search: every patient of the organisation, newest registration first, paged
+    const L = "query($s: String, $l: Int, $o: Int) { patients(search: $s, limit: $l, offset: $o) { id name createdAt } }";
+    const all = (await gql(owner, L, { l: 200 })).data?.patients ?? [];
+    const blank = (await gql(owner, L, { s: "  ", l: 200 })).data?.patients ?? [];
+    const newestFirst = all.every((p: any, i: number) => i === 0 || +new Date(all[i - 1].createdAt) >= +new Date(p.createdAt));
+    const p1 = (await gql(owner, L, { l: 2, o: 0 })).data?.patients ?? [];
+    const p2 = (await gql(owner, L, { l: 2, o: 2 })).data?.patients ?? [];
+    ok(all.length >= 4 && blank.length === all.length && newestFirst && all.some((p: any) => p.id === patientId), `[${tag}] patients with no search lists all ${all.length}, newest first`);
+    ok(p1.map((p: any) => p.id).join() === all.slice(0, 2).map((p: any) => p.id).join() && p2.map((p: any) => p.id).join() === all.slice(2, 4).map((p: any) => p.id).join(), `[${tag}] patients pages by limit and offset`);
+    const mine = new Set(all.map((p: any) => p.id));
+    const theirs = (await gql(otherOwner, L, { l: 200 })).data?.patients ?? [];
+    ok(theirs.every((p: any) => !mine.has(p.id)), `[${tag}] patients lists only the viewer's organisation`);
+    ok((await gql(owner, L, { s: "Asha" })).data?.patients[0]?.id === patientId, `[${tag}] patients still searches by name`);
+  }
 
   // ---------------------------------------------------------------- tenant isolation
   ok(code(await gql(otherOwner, "query($id: ID!) { invoice(id: $id) { id } }", { id: invoiceId })) === "NOT_FOUND", `[${tag}] another organisation cannot read this invoice`);

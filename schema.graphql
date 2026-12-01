@@ -1849,8 +1849,8 @@ type Query {
   """Public (no sign-in): the page behind a patient link, or null."""
   patientPage(token: String!): PatientPage
 
-  """Name, phone or UHID."""
-  patients(limit: Int = 20, search: String!): [Patient!]!
+  """Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset)."""
+  patients(limit: Int = 20, offset: Int = 0, search: String): [Patient!]!
 
   """Every permission name the API checks."""
   permissions: [String!]!

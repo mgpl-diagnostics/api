@@ -327,6 +327,22 @@ async function suite(db: Db, tag: string) {
   ok(code(await gql(desk, "mutation($i: IssueInvoiceInput!) { issueInvoice(input: $i) { id } }", { i: { branchId: a.branch.id, patientId, items: [{ code: "CBC" }], billDiscountPaise: 100 } })) === "FORBIDDEN", `[${tag}] discounts need invoice:discount`);
   ok((await gql(desk, "query($id: ID!) { invoice(id: $id) { vouchers { id } } }", { id: invoiceId })).data?.invoice.vouchers.length === 0, `[${tag}] nested vouchers hidden without accounts:read`);
 
+  {
+    // patients without a search: every patient of the organisation, newest registration first, paged
+    const L = "query($s: String, $l: Int, $o: Int) { patients(search: $s, limit: $l, offset: $o) { id name createdAt } }";
+    const all = (await gql(owner, L, { l: 200 })).data?.patients ?? [];
+    const blank = (await gql(owner, L, { s: "  ", l: 200 })).data?.patients ?? [];
+    const newestFirst = all.every((p: any, i: number) => i === 0 || +new Date(all[i - 1].createdAt) >= +new Date(p.createdAt));
+    const p1 = (await gql(owner, L, { l: 2, o: 0 })).data?.patients ?? [];
+    const p2 = (await gql(owner, L, { l: 2, o: 2 })).data?.patients ?? [];
+    ok(all.length >= 4 && blank.length === all.length && newestFirst && all.some((p: any) => p.id === patientId), `[${tag}] patients with no search lists all ${all.length}, newest first`);
+    ok(p1.map((p: any) => p.id).join() === all.slice(0, 2).map((p: any) => p.id).join() && p2.map((p: any) => p.id).join() === all.slice(2, 4).map((p: any) => p.id).join(), `[${tag}] patients pages by limit and offset`);
+    const mine = new Set(all.map((p: any) => p.id));
+    const theirs = (await gql(otherOwner, L, { l: 200 })).data?.patients ?? [];
+    ok(theirs.every((p: any) => !mine.has(p.id)), `[${tag}] patients lists only the viewer's organisation`);
+    ok((await gql(owner, L, { s: "Asha" })).data?.patients[0]?.id === patientId, `[${tag}] patients still searches by name`);
+  }
+
   // ---------------------------------------------------------------- tenant isolation
   ok(code(await gql(otherOwner, "query($id: ID!) { invoice(id: $id) { id } }", { id: invoiceId })) === "NOT_FOUND", `[${tag}] another organisation cannot read this invoice`);
   ok((await gql(otherOwner, "query($id: ID!) { patient(id: $id) { id } }", { id: patientId })).data?.patient === null, `[${tag}] …or this patient`);

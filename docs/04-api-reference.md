@@ -73,7 +73,7 @@ and runnable examples are in [examples/](examples/).
 | query | `bookings(branchId: ID, status: BookingStatus, patientId: ID, limit: Int, offset: Int): [Booking!]!` | `booking:read` |  |
 | query | `doctors(activeOnly: Boolean): [Doctor!]!` | `doctor:read` |  |
 | query | `patient(id: ID!): Patient` | `patient:read` |  |
-| query | `patients(search: String!, limit: Int): [Patient!]!` | `patient:read` | Name, phone or UHID. |
+| query | `patients(search: String, limit: Int, offset: Int): [Patient!]!` | `patient:read` | Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset). |
 | query | `report(id: ID!): Report` | `report:read` |  |
 | query | `sample(id: ID!): Sample` | `sample:read` |  |
 | query | `sampleByBarcode(barcode: String!): Sample` | `sample:read` |  |

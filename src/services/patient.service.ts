@@ -34,6 +34,14 @@ export class PatientService {
     return this.repos.patients.search(actor.orgId, text, limit);
   }
 
+  /** A search when there is text, otherwise every patient, newest registration first; both paged by offset. */
+  async list(actor: Actor, q: { search?: string | null; limit: number; offset: number }): Promise<Patient[]> {
+    const text = q.search?.trim() ?? "";
+    // Search results are ranked in memory by the repository, so their offset is bounded.
+    if (text) return (await this.repos.patients.search(actor.orgId, text, q.limit + Math.min(q.offset, 1000))).slice(q.offset);
+    return this.repos.patients.find({ orgId: actor.orgId }, { sort: { field: "createdAt", dir: "desc" }, limit: q.limit, offset: q.offset });
+  }
+
   async register(actor: Actor, input: RegisterPatientInput) {
     mustOwn(await this.repos.branches.get(input.branchId), actor.orgId, "Branch", input.branchId);
     return registerPatient(this.repos, { ...(clean({ ...input, name: properName(input.name) }) as RegisterPatientInput), orgId: actor.orgId } as never, actor.userId);

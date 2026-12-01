@@ -96,8 +96,8 @@ export const labTypeDefs = /* GraphQL */ `
 
   extend type Query {
     patient(id: ID!): Patient
-    "Name, phone or UHID."
-    patients(search: String!, limit: Int = 20): [Patient!]!
+    "Name, phone or UHID. Without a search, every patient, newest registration first (page with limit and offset)."
+    patients(search: String, limit: Int = 20, offset: Int = 0): [Patient!]!
     doctors(activeOnly: Boolean = true): [Doctor!]!
     booking(id: ID!): Booking
     bookings(branchId: ID, status: BookingStatus, patientId: ID, limit: Int = 50, offset: Int = 0): [Booking!]!
