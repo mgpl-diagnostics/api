@@ -3125,7 +3125,7 @@ flowchart TD
     },
     {
       "name": "report-kit",
-      "ref": "v2.3.0"
+      "ref": "v2.3.1"
     },
     {
       "name": "ledger-kit",
@@ -3229,7 +3229,7 @@ Key facts for agents:
     "@mgpl-diagnostics/invoice-kit": "^2.2.0",
     "@mgpl-diagnostics/ledger-kit": "^0.1.0",
     "@mgpl-diagnostics/mail-kit": "^0.1.0",
-    "@mgpl-diagnostics/report-kit": "^2.3.0",
+    "@mgpl-diagnostics/report-kit": "^2.3.1",
     "@mgpl-diagnostics/report-reader": "^0.1.0",
     "@mgpl-diagnostics/security-kit": "^0.3.0",
     "bullmq": "^6.7.8",
